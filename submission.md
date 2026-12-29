@@ -3,7 +3,7 @@
 - **Mã đề:** 03
 - **Họ và tên:** Võ Nguyễn Quốc Đạt
 - **Lớp:** HCM-KS24-CNTT1
-- **Link repository GitHub:** https://github.com/AI-Driven-Software-Development/HCM-KS24-CNTT1_AIDD_Hackathon01 (cập nhật theo link repo cá nhân bạn tạo khi đẩy bài)
+- **Link repository GitHub:** https://github.com/AI-Driven-Software-Development/HCM-KS24-CNTT1_AIDD_Hackathon03
 - **Hệ điều hành:** Windows
 - **Phiên bản Java, Node.js:** Java 17 (Gradle toolchain; JDK 17.0.20 / OpenJDK 21.0.13 LTS), Node.js v24.19.0, MySQL 8.0.46
 
@@ -240,8 +240,31 @@ ce9f1ee docs: add AGENTS.md, spec, and implementation plan
  fitslot-booking/frontend/src/styles.css            |   5 +
  17 files changed, 971 insertions(+), 10 deletions(-)
 
---- .\gradlew.bat test (fitslot-booking/backend/) ---
-BUILD SUCCESSFUL in 11s (BookingServiceLogicTest: 3/3 passed)
+--- .\gradlew.bat test --rerun-tasks (fitslot-booking/backend/) ---
+BUILD SUCCESSFUL in 10s
+TEST-com.fitslot.BookingServiceLogicTest.xml: tests="3" skipped="0" failures="0" errors="0"
+  - reschedulePercent_matchesTierBoundaries() PASS (0.018s)
+  - timesOverlap_treatsAdjacentSessionsAsNonOverlapping() PASS (0.002s)
+  - roundPercentToThousand_usesHalfUp() PASS (0.001s)
+
+--- Kiểm thử trực tiếp trên trình duyệt Chrome (http://localhost:5173, MySQL 8.0.46 + init.sql gốc) ---
+- Tải trang ban đầu: tiêu đề "FitSlot", ngày hệ thống "2026-12-22", đủ 22 dòng, thứ tự bắt đầu bằng ID 18 (2026-11-12 08:00), không phải ID 12.
+- 4.1 Lọc kết hợp Yoga + Đã đặt: đúng 4 buổi (ID: 1, 8, 9, 21).
+- 4.1 Check-in #1: "Đã check-in buổi #1" (chuyển sang "Đã đến tập").
+- 4.1 Check-in #2 (khác ngày): "Check-in is only allowed on the session date" (HTTP 409).
+- 4.2 Đổi lịch #8 (giữ nguyên ngày/giờ cũ): "The new date and time are the same as the current ones" (HTTP 400).
+- 4.2 Đổi lịch #8 (2026-12-25 19:00 -> 2026-12-26 07:00): "Đã đổi lịch buổi #8. Phí lần này: 19.000 VND".
+- 4.2 Đổi lịch #5 (2026-12-23 10:00 trùng #4): "The trainer already has a session at the new time" (HTTP 409).
+- 4.2 Đổi lịch #5 (2026-12-23 10:30 nối tiếp #4): "Đã đổi lịch buổi #5. Phí lần này: 22.000 VND".
+- 4.2 Tải lại trang (Reload) -> bấm "Lịch sử" buổi #8: vẫn còn 1 bản ghi từ MySQL (2026-12-25 19:00 -> 2026-12-26 07:00, 19.000 VND, 2026-12-22).
+- 4.3 Huỷ #4 (MEMBER): "Đã huỷ buổi #4 (MEMBER). Phí phạt: 66.000 VND, hoàn tiền: 154.000 VND".
+- 4.3 Huỷ #9 (GYM, đã đổi lịch phí 45.000): "Đã huỷ buổi #9 (GYM). Phí phạt: 0 VND, hoàn tiền: 195.000 VND".
+- 4.3 Huỷ #14 (quá ngày 2026-12-19, có cảnh báo "Quá ngày (chưa check-in)" và thông báo phạt 100%): "Đã huỷ buổi #14 (MEMBER). Phí phạt: 250.000 VND, hoàn tiền: 0 VND".
+- 4.3 Báo cáo tháng 2026-11: Yoga 1/0/150.000 VND, Boxing 1/0/220.000 VND, Thể hình 0/1/150.000 VND, Tổng 2/1/520.000 VND.
+- 4.3 Báo cáo tháng 2026-12: Yoga 2/2/415.000 VND, Boxing 0/2/316.000 VND, Thể hình 3/2/810.000 VND, Tổng 5/6/1.541.000 VND.
+- Chức năng sẵn có (Đặt buổi): đặt HLV 1, "Test UI", 2026-12-28 10:00 -> "Đã đặt buổi #23"; đặt trùng lại -> "The trainer already has a session at this time" (HTTP 409).
+- Tải lại trang lần cuối: buổi #23 và lịch sử đổi lịch buổi #8 vẫn còn nguyên từ MySQL.
+- DevTools Console: 0 lỗi đỏ JS/React chưa bắt (chỉ có 4 phản hồi mạng HTTP 400/409 đúng các ca lỗi cố ý).
 
 --- npm run build (fitslot-booking/frontend/) ---
 vite v5.4.21 building for production...
