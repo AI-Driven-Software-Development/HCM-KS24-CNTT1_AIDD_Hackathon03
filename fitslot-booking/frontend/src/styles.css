@@ -39,6 +39,10 @@ button {
   font-weight: 600;
 }
 button.secondary { background: #475569; margin-right: 4px; }
+button.danger { background: #b91c1c; }
+.actions-cell { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.sub-text { font-size: 12px; color: #64748b; }
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
 th, td { padding: 8px 10px; border-bottom: 1px solid #e2e8f0; text-align: left; }
 th { background: #f1f5f9; }
