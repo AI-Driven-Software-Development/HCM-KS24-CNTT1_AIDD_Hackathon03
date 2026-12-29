@@ -1,9 +1,12 @@
 package com.fitslot.service;
 
 import com.fitslot.dto.CreateBookingRequest;
+import com.fitslot.dto.MonthlyReportCategoryItem;
+import com.fitslot.dto.MonthlyReportResponse;
 import com.fitslot.exception.ApiException;
 import com.fitslot.model.Booking;
 import com.fitslot.model.BookingStatus;
+import com.fitslot.model.CancelledBy;
 import com.fitslot.model.ClassCategory;
 import com.fitslot.model.RescheduleLog;
 import com.fitslot.model.Trainer;
@@ -12,7 +15,11 @@ import com.fitslot.repository.RescheduleLogRepository;
 import com.fitslot.repository.TrainerRepository;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.time.YearMonth;
 import java.time.format.DateTimeParseException;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import org.springframework.beans.factory.annotation.Value;
@@ -244,5 +251,94 @@ public class BookingService {
     booking.setPrice(trainer.getSessionPrice());
     booking.setStatus(BookingStatus.BOOKED);
     return bookingRepository.save(booking);
+  }
+
+  public Booking cancelBooking(Long bookingId, String rawCancelledBy) {
+    Booking booking = findBooking(bookingId);
+    if (booking.getStatus() != BookingStatus.BOOKED) {
+      throw new ApiException(HttpStatus.CONFLICT, "Only BOOKED sessions can be cancelled");
+    }
+    if (rawCancelledBy == null || rawCancelledBy.isBlank()) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "cancelledBy must be MEMBER or GYM");
+    }
+    CancelledBy cancelledBy;
+    try {
+      cancelledBy = CancelledBy.valueOf(rawCancelledBy);
+    } catch (IllegalArgumentException ex) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "cancelledBy must be MEMBER or GYM");
+    }
+
+    LocalDate today = getToday();
+    int cancelFee;
+    int refundAmount;
+    if (cancelledBy == CancelledBy.GYM) {
+      cancelFee = 0;
+      refundAmount = booking.getPrice() + booking.getRescheduleFee();
+    } else {
+      long daysNotice = ChronoUnit.DAYS.between(today, booking.getSessionDate());
+      if (daysNotice >= 3) {
+        cancelFee = 0;
+      } else if (daysNotice >= 1) {
+        cancelFee = roundPercentToThousand(booking.getPrice(), 30);
+      } else if (daysNotice == 0) {
+        cancelFee = roundPercentToThousand(booking.getPrice(), 50);
+      } else {
+        // No-show rule (sessionDate < TODAY): charge 100% of session price, no refund.
+        cancelFee = booking.getPrice();
+      }
+      refundAmount = booking.getPrice() - cancelFee;
+    }
+
+    booking.setStatus(BookingStatus.CANCELLED);
+    booking.setCancelFee(cancelFee);
+    booking.setRefundAmount(refundAmount);
+    booking.setCancelledBy(cancelledBy);
+    booking.setCancelledDate(today);
+    return bookingRepository.save(booking);
+  }
+
+  public MonthlyReportResponse getMonthlyReport(String rawMonth) {
+    if (rawMonth == null || !rawMonth.matches("^\\d{4}-\\d{2}$")) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "month must be a valid YYYY-MM value");
+    }
+    YearMonth targetMonth;
+    try {
+      targetMonth = YearMonth.parse(rawMonth);
+    } catch (DateTimeParseException ex) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "month must be a valid YYYY-MM value");
+    }
+
+    Map<ClassCategory, int[]> stats = new EnumMap<>(ClassCategory.class);
+    for (ClassCategory category : ClassCategory.values()) {
+      stats.put(category, new int[3]); // [checkedInCount, cancelledCount, revenue]
+    }
+
+    for (Booking b : bookingRepository.findAll()) {
+      if (!YearMonth.from(b.getSessionDate()).equals(targetMonth)) {
+        continue;
+      }
+      int[] bucket = stats.get(b.getTrainer().getCategory());
+      if (b.getStatus() == BookingStatus.CHECKED_IN) {
+        bucket[0] += 1;
+        bucket[2] += b.getPrice() + b.getRescheduleFee() - b.getRefundAmount();
+      } else if (b.getStatus() == BookingStatus.CANCELLED) {
+        bucket[1] += 1;
+        bucket[2] += b.getPrice() + b.getRescheduleFee() - b.getRefundAmount();
+      }
+    }
+
+    List<MonthlyReportCategoryItem> items = new ArrayList<>();
+    int totalCheckedIn = 0;
+    int totalCancelled = 0;
+    int totalRevenue = 0;
+    for (ClassCategory category : List.of(ClassCategory.YOGA, ClassCategory.BOXING, ClassCategory.FITNESS)) {
+      int[] bucket = stats.get(category);
+      items.add(new MonthlyReportCategoryItem(category, bucket[0], bucket[1], bucket[2]));
+      totalCheckedIn += bucket[0];
+      totalCancelled += bucket[1];
+      totalRevenue += bucket[2];
+    }
+
+    return new MonthlyReportResponse(rawMonth, items, totalCheckedIn, totalCancelled, totalRevenue);
   }
 }

@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 import {
+  cancelBooking,
   checkInBooking,
   createBooking,
   fetchBookingDetail,
   fetchBookings,
   fetchHealth,
+  fetchMonthlyReport,
   fetchTrainers,
   rescheduleBooking,
 } from "./api/bookingsApi";
@@ -40,6 +42,19 @@ export default function App() {
   const [rescheduleTarget, setRescheduleTarget] = useState(null);
   const [rescheduleForm, setRescheduleForm] = useState({ newDate: "", newStartTime: "09:00" });
   const [historyView, setHistoryView] = useState(null);
+  const [cancelTarget, setCancelTarget] = useState(null);
+  const [cancelledBy, setCancelledBy] = useState("MEMBER");
+  const [reportMonth, setReportMonth] = useState("2026-12");
+  const [report, setReport] = useState(null);
+
+  async function refreshReport(month = reportMonth) {
+    try {
+      const data = await fetchMonthlyReport(month);
+      setReport(data);
+    } catch (err) {
+      setBanner({ type: "err", text: err.message });
+    }
+  }
 
   async function refreshList(nextFilters = filters) {
     try {
@@ -53,6 +68,7 @@ export default function App() {
 
   useEffect(() => {
     refreshList();
+    refreshReport("2026-12");
     fetchTrainers()
       .then((data) => setTrainers(data.trainers))
       .catch((err) => setBanner({ type: "err", text: err.message }));
@@ -80,7 +96,7 @@ export default function App() {
     try {
       await checkInBooking(id);
       setBanner({ type: "ok", text: `Đã check-in buổi #${id}` });
-      await refreshList();
+      await Promise.all([refreshList(), refreshReport()]);
     } catch (err) {
       setBanner({ type: "err", text: err.message });
     }
@@ -102,7 +118,29 @@ export default function App() {
       });
       setHistoryView({ booking: data.booking, history: data.history });
       setRescheduleTarget(null);
-      await refreshList();
+      await Promise.all([refreshList(), refreshReport()]);
+    } catch (err) {
+      setBanner({ type: "err", text: err.message });
+    }
+  }
+
+  function openCancel(booking) {
+    setCancelTarget(booking);
+    setCancelledBy("MEMBER");
+  }
+
+  async function handleCancelSubmit(event) {
+    event.preventDefault();
+    if (!cancelTarget) return;
+    try {
+      const data = await cancelBooking(cancelTarget.id, cancelledBy);
+      const b = data.booking;
+      setBanner({
+        type: "ok",
+        text: `Đã huỷ buổi #${b.id} (${b.cancelledBy}). Phí phạt: ${money(b.cancelFee)}, hoàn tiền: ${money(b.refundAmount)}`,
+      });
+      setCancelTarget(null);
+      await Promise.all([refreshList(), refreshReport()]);
     } catch (err) {
       setBanner({ type: "err", text: err.message });
     }
@@ -184,12 +222,23 @@ export default function App() {
                 <td>
                   {booking.rescheduleCount > 0 ? `${booking.rescheduleCount} lần (${money(booking.rescheduleFee)})` : "0"}
                 </td>
-                <td>{STATUS_LABELS[booking.status] || booking.status}</td>
+                <td>
+                  <div>{STATUS_LABELS[booking.status] || booking.status}</div>
+                  {booking.status === "CANCELLED" && (
+                    <div className="sub-text">
+                      {booking.cancelledBy} · Phạt {money(booking.cancelFee)} · Hoàn {money(booking.refundAmount)}
+                    </div>
+                  )}
+                  {booking.status === "BOOKED" && today !== "..." && booking.sessionDate < today && (
+                    <div className="sub-text warn-text">Quá ngày (chưa check-in)</div>
+                  )}
+                </td>
                 <td className="actions-cell">
                   {booking.status === "BOOKED" && (
                     <>
                       <button type="button" onClick={() => handleCheckIn(booking.id)}>Check-in</button>
                       <button type="button" className="secondary" onClick={() => openReschedule(booking)}>Đổi lịch</button>
+                      <button type="button" className="danger" onClick={() => openCancel(booking)}>Huỷ</button>
                     </>
                   )}
                   <button type="button" className="secondary" onClick={() => handleViewHistory(booking.id)}>Lịch sử</button>
@@ -229,6 +278,25 @@ export default function App() {
         </div>
       )}
 
+      {cancelTarget && (
+        <div className="card">
+          <h3>Huỷ buổi #{cancelTarget.id} ({cancelTarget.memberName} – {cancelTarget.sessionDate})</h3>
+          {today !== "..." && cancelTarget.sessionDate < today && (
+            <div className="meta">
+              Buổi đã quá ngày tập (học viên vắng mặt): chọn MEMBER sẽ phạt 100% giá buổi, không hoàn tiền.
+            </div>
+          )}
+          <form className="filter-row" onSubmit={handleCancelSubmit}>
+            <select value={cancelledBy} onChange={(e) => setCancelledBy(e.target.value)}>
+              <option value="MEMBER">MEMBER (Học viên huỷ / vắng mặt)</option>
+              <option value="GYM">GYM (Phòng tập huỷ, hoàn cả phí đổi lịch)</option>
+            </select>
+            <button type="submit" className="danger">Xác nhận huỷ</button>
+            <button type="button" className="secondary" onClick={() => setCancelTarget(null)}>Đóng</button>
+          </form>
+        </div>
+      )}
+
       {historyView && (
         <div className="card">
           <div className="card-header">
@@ -261,6 +329,67 @@ export default function App() {
           )}
         </div>
       )}
+
+      <div className="card">
+        <div className="card-header">
+          <h3>Báo cáo theo tháng</h3>
+          <div className="actions-cell">
+            <input
+              type="month"
+              value={reportMonth}
+              onChange={(e) => {
+                setReportMonth(e.target.value);
+                if (e.target.value) refreshReport(e.target.value);
+              }}
+            />
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => {
+                setReportMonth("2026-11");
+                refreshReport("2026-11");
+              }}
+            >
+              2026-11
+            </button>
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => {
+                setReportMonth("2026-12");
+                refreshReport("2026-12");
+              }}
+            >
+              2026-12
+            </button>
+          </div>
+        </div>
+        {report && (
+          <table>
+            <thead>
+              <tr>
+                <th>Loại lớp</th><th>Số buổi đã tập</th><th>Số buổi bị huỷ</th><th>Doanh thu</th>
+              </tr>
+            </thead>
+            <tbody>
+              {report.categories.map((item) => (
+                <tr key={item.category}>
+                  <td>{CATEGORY_LABELS[item.category] || item.category}</td>
+                  <td>{item.checkedInCount}</td>
+                  <td>{item.cancelledCount}</td>
+                  <td>{money(item.revenue)}</td>
+                </tr>
+              ))}
+              <tr>
+                <td><strong>Tổng cộng</strong></td>
+                <td><strong>{report.totalCheckedIn}</strong></td>
+                <td><strong>{report.totalCancelled}</strong></td>
+                <td><strong>{money(report.totalRevenue)}</strong></td>
+              </tr>
+            </tbody>
+          </table>
+        )}
+      </div>
     </div>
   );
 }
